@@ -1106,7 +1106,28 @@ test('axisTicks spreads its labels across the window', async () => {
 test('UsageTab renders the range picker, the metrics, the breakdown and the chart', async () => {
   const page = createPage()
   const react = createReact()
-  const { fetch, seen } = routedFetch({ 'api/abacus/range': { ok: true, range: rangeDocument() } })
+  const day = dayDocument()
+  const now = new Date()
+  const pad = (value) => String(value).padStart(2, '0')
+  const key = (date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+  // The tab defaults to the last seven days and computes the window itself, so
+  // the fixture's days have to fall inside that window for the peak to land.
+  const today = key(now)
+  const yesterday = key(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))
+  const from = key(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6))
+  const { fetch, seen } = routedFetch({
+    'api/abacus/range': {
+      ok: true,
+      range: rangeDocument({
+        from,
+        to: today,
+        days: [
+          { date: yesterday, totals: day.totals },
+          { date: today, totals: day.totals },
+        ],
+      }),
+    },
+  })
   const module = loadBundle(page, react, { fetch }).factory(fakeRequire(react))
   const { UsageTab, shiftDayKey } = module.__internals
 
@@ -1119,9 +1140,7 @@ test('UsageTab renders the range picker, the metrics, the breakdown and the char
   await new Promise((resolve) => setTimeout(resolve, 0))
 
   // The default window is the last seven days, asked for by date, not by preset.
-  const today = new Date()
-  const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
-  assert.equal(seen[0], `api/abacus/range?from=${shiftDayKey(todayKey, -6)}&to=${todayKey}`)
+  assert.equal(seen[0], `api/abacus/range?from=${shiftDayKey(today, -6)}&to=${today}`)
 
   const { tree } = react.render(UsageTab, props)
 
@@ -1136,7 +1155,8 @@ test('UsageTab renders the range picker, the metrics, the breakdown and the char
   assert.match(text, /OpenCode Go/)
   assert.match(text, /每日用量/)
   // The chart is scaled to the window's own peak, so the card names it.
-  assert.match(text, /最高 6\.3K（10-17）/)
+  const peak = `${Number(yesterday.slice(5, 7))}-${Number(yesterday.slice(8, 10))}`
+  assert.match(text, new RegExp(`最高 6\\.3K（${peak}）`))
   // The chart spans the picked window, not only the days that hold usage: the
   // range document has two days but the window is seven, so seven bars.
   assert.equal(findAllByPart(tree, 'chart-col').length, 7)
